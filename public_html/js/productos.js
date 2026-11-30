@@ -25,6 +25,7 @@
     let catalogPollAttempt = 0;
     let catalogPollTimer = null;
     let catalogOnline = false;
+    let catalogUnavailable = false;
     let searchTimer = null;
 
     function normalizeText(value) {
@@ -84,9 +85,12 @@
 
     function render(list) {
         currentProducts = list;
-        grid.innerHTML = list.length
-            ? list.map(productCard).join("")
-            : `<div class="empty-state"><i class="fa-solid fa-spray-can-sparkles"></i><h3>No encontramos perfumes</h3><p>Prueba con otro nombre, marca, categoría o público.</p></div>`;
+        const emptyState = catalogUnavailable
+            ? `<div class="empty-state"><i class="fa-solid fa-circle-exclamation"></i><h3>Catálogo temporalmente no disponible</h3><p>No pudimos consultar los productos en este momento. Esto no significa que hayan sido eliminados.</p><button type="button" class="secondary-btn" data-retry-catalog>Reintentar carga</button></div>`
+            : catalogOnline
+                ? `<div class="empty-state"><i class="fa-solid fa-spray-can-sparkles"></i><h3>No encontramos perfumes</h3><p>Prueba con otro nombre, marca, categoría o público.</p></div>`
+                : `<div class="empty-state"><span class="spinner"></span><h3>Cargando perfumes...</h3><p>Estamos consultando el catálogo actualizado.</p></div>`;
+        grid.innerHTML = list.length ? list.map(productCard).join("") : emptyState;
         grid.querySelectorAll("img[data-fallback]").forEach(image => image.addEventListener("error", () => {
             image.src = image.dataset.fallback || "imagen/perfumes/perfume-default.png";
         }, {once:true}));
@@ -233,12 +237,14 @@
         try {
             const data = await fetchWholeCatalog();
             fullCatalog = data.products;
+            catalogUnavailable = false;
             catalogOnline = true;
             applyFilters(0);
             // No asumir que 86 productos son obligatorios: el inventario es administrable.
             return {ok:true, totalElements:data.totalElements};
         } catch (error) {
             catalogOnline = false;
+            catalogUnavailable = true;
             fullCatalog = [];
             applyFilters(0);
             status.innerHTML = 'No se pudo consultar el catálogo real. <button type="button" class="secondary-btn" data-retry-catalog>Reintentar</button>';
@@ -294,6 +300,11 @@
     sort.addEventListener("change", applyFilterAction);
 
     grid.addEventListener("click", async event => {
+        if (event.target.closest("[data-retry-catalog]")) {
+            catalogPollAttempt = 0;
+            pollCatalog();
+            return;
+        }
         const action = event.target.closest("[data-action]");
         if (!action) return;
         event.preventDefault();
